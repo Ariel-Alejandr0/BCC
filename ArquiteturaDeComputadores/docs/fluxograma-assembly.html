@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluxograma — bruteforce_full.asm</title>
+<style>
+  :root {
+    --code-bg: #1b1d27; --code-fg: #d6d9e5; --code-dim: #5d6378;
+    --flow-bg: #f6f7f9; --ink: #0f172a; --muted: #64748b;
+    --accent: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: grid; grid-template-columns: 1fr 1fr; height: 100vh;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink); background: var(--flow-bg);
+  }
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+
+  /* ---------- painel do fluxograma (esquerda) ---------- */
+  #flowPane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid #d5d9e0; }
+  .bar { flex: none; padding: 10px 14px; border-bottom: 1px solid #d5d9e0; }
+  #flowPane .bar { background: #fff; }
+  .bar h1 { font-size: 14px; margin: 0 0 6px; font-weight: 650; }
+  .bar h1 small { font-weight: 400; color: var(--muted); margin-left: 6px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: #475569; }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px;
+              background: var(--bg); border: 1.5px solid var(--bd); }
+  #flowScroll { flex: 1; overflow: auto; padding: 8px; }
+  #wrap { position: relative; margin: 0 auto; }
+  #stage { position: absolute; left: 0; top: 0; width: 720px; transform-origin: 0 0; }
+  #edges { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+  #edges .e { fill: none; stroke: #64748b; stroke-width: 1.5; stroke-linejoin: round; }
+  #edges text { font-size: 10.5px; fill: #475569; font-style: italic; paint-order: stroke; stroke: var(--flow-bg); stroke-width: 3.5px; }
+  .secTitle { position: absolute; left: 20px; width: 680px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+              color: var(--muted); border-bottom: 1px solid #d5d9e0; padding-bottom: 3px; }
+
+  .k-start  { --bg:#e2e8f0; --bd:#64748b; }
+  .k-input  { --bg:#dbeafe; --bd:#3b82f6; }
+  .k-valid  { --bg:#fef3c7; --bd:#d97706; }
+  .k-prep   { --bg:#ccfbf1; --bd:#0d9488; }
+  .k-search { --bg:#ede9fe; --bd:#7c3aed; }
+  .k-ok     { --bg:#dcfce7; --bd:#16a34a; }
+  .k-err    { --bg:#fee2e2; --bd:#dc2626; }
+  .k-sub    { --bg:#f1f5f9; --bd:#475569; }
+  .k-data   { --bg:#ffffff; --bd:#94a3b8; }
+
+  .node {
+    position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 4px 9px; cursor: pointer; user-select: none;
+    background: var(--bg); border: 1.5px solid var(--bd); border-radius: 8px;
+    transition: transform .12s, box-shadow .12s;
+  }
+  .node.pill { border-radius: 26px; }
+  .node.data { border-style: dashed; }
+  .node.dia { background: none; border: none; padding: 0; }
+  .node.dia svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .node.dia polygon { fill: var(--bg); stroke: var(--bd); stroke-width: 1.5; vector-effect: non-scaling-stroke; transition: stroke-width .12s; }
+  .node .t, .node .d { position: relative; }
+  .node .t { font: 600 12px ui-monospace, "JetBrains Mono", "Fira Code", Consolas, monospace; color: var(--ink); }
+  .node .d { font-size: 11px; line-height: 1.25; color: #334155; margin-top: 2px; }
+  .node.dia .d { font-size: 10.5px; }
+  .node:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(15,23,42,.15); }
+  .node.dia:hover { box-shadow: none; }
+  .node.dia:hover polygon { stroke-width: 2.5; }
+  .node:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+  .node.active { box-shadow: 0 0 0 3px color-mix(in srgb, var(--bd) 40%, transparent), 0 3px 10px rgba(15,23,42,.18); z-index: 5; }
+  .node.dia.active { box-shadow: none; filter: drop-shadow(0 0 4px var(--bd)); }
+  .node.dia.active polygon { stroke-width: 3; }
+
+  /* ---------- painel do código (direita) ---------- */
+  #codePane { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--code-bg); color: var(--code-fg); }
+  #codePane .bar { background: #14161e; border-bottom: 1px solid #2a2d3b; color: #aab; display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
+  #codePane .bar b { color: #fff; font: 600 13px ui-monospace, Consolas, monospace; }
+  #info { font-size: 12px; color: #c7cbe0; }
+  #info code { color: var(--accent); font-family: ui-monospace, Consolas, monospace; }
+  #code { flex: 1; overflow: auto; position: relative; padding: 8px 0 60vh; font: 13px/20px ui-monospace, "JetBrains Mono", "Fira Code", Consolas, monospace; tab-size: 4; }
+  .ln { display: flex; white-space: pre; min-width: max-content; border-left: 3px solid transparent; height: 20px; }
+  .ln .n { flex: none; width: 52px; padding-right: 14px; text-align: right; color: var(--code-dim); user-select: none; }
+  .ln:hover { background: rgba(255,255,255,.04); }
+  .ln.active { background: rgba(245, 158, 11, .13); border-left-color: var(--accent); }
+  .ln.active .n { color: var(--accent); }
+  .ln.pulse { animation: pulse 1.1s ease-out; }
+  @keyframes pulse { from { background: rgba(245,158,11,.5); } }
+  .c-com { color: #7f8aa8; font-style: italic; }
+  .c-s { color: #a5d6a7; } .c-d { color: #c792ea; } .c-n { color: #f78c6c; }
+  .c-r { color: #82aaff; } .c-l { color: #ffcb6b; font-weight: 600; } .c-m { color: #7fdbca; font-weight: 600; }
+  .c-kw { color: #8e95b3; } .c-sym { color: #ffcb6b; }
+</style>
+</head>
+<body>
+
+<section id="flowPane">
+  <div class="bar">
+    <h1>Fluxograma <small>clique em um bloco para ir ao trecho do código</small></h1>
+    <div class="legend">
+      <span><i class="k-input"></i>Leitura</span>
+      <span><i class="k-valid"></i>Validação</span>
+      <span><i class="k-prep"></i>Preparação</span>
+      <span><i class="k-search"></i>Busca</span>
+      <span><i class="k-ok"></i>Sucesso</span>
+      <span><i class="k-err"></i>Saída com erro</span>
+      <span><i class="k-sub"></i>Sub-rotina</span>
+      <span><i class="k-data" style="border-style:dashed"></i>Não executa</span>
+    </div>
+  </div>
+  <div id="flowScroll"><div id="wrap"><div id="stage"></div></div></div>
+</section>
+
+<section id="codePane">
+  <div class="bar"><b>bruteforce_full.asm</b><span id="info">Clique em um bloco do fluxograma — ou em uma linha do código.</span></div>
+  <div id="code"></div>
+</section>
+
+<script id="asm" type="application/json">".intel_syntax noprefix\n# bruteforce_full.asm - \"Adivinha\" o texto digitado comparando a FRASE INTEIRA\n# (nao caractere por caractere). Sem limite de tamanho: se demorar, demora.\n# x86-64 Linux, GNU \"as\"\n#\n# Montar e rodar:\n#   make run                 (ou: as bruteforce_full.asm -o bruteforce_full.o\n#                                 ld bruteforce_full.o -o bruteforce_full\n#                                 ./bruteforce_full)\n#\n# Velocidade maxima (sem atraso, tela atualizada a cada 2^16 tentativas):\n#   make DELAY_NS=0          (ou: as --defsym DELAY_NS=0 bruteforce_full.asm ...)\n# Outros ajustes na montagem: --defsym SHOW_SHIFT=k (atualiza a cada 2^k).\n# Codigos de saida (spec 09): 0 encontrado, 1 entrada vazia/EOF,\n# 2 erro de leitura, 3 entrada invalida, 4 nao encontrado.\n#\n# Algoritmo: gera candidatos em ordem crescente de tamanho (1, 2, 3, ...).\n# Para cada tamanho, percorre todas as combinacoes possiveis (como um\n# odometro, incrementando o ultimo caractere e \"vaiando\" pro anterior\n# quando estoura) ate comparar a string inteira com o que foi digitado.\n# So avanca pro proximo tamanho depois de esgotar TODAS as combinacoes\n# do tamanho atual. Alfabeto usado: ASCII imprimivel (bytes 32 a 126).\n#\n# Numero de tentativas (spec 06): com alfabeto de tamanho A e entrada de n\n# caracteres,\n#   T = soma_{k=1}^{n-1} A^k + pos(entrada) + 1\n# onde pos e' a entrada lida como numero na base A (digito = byte - ALPHA_MIN).\n# O programa calcula T antes da busca e mostra ao lado do contador real\n# (se T nao couber em 64 bits, mostra \"nao cabe em 64 bits\").\n#\n# Tempo (spec 11): clock_gettime(CLOCK_MONOTONIC) logo antes de main_loop e\n# na entrada de done_found; mostra \"Tempo para encontrar: N ms\". A medida\n# inclui as pausas de DELAY_NS e as atualizacoes de tela (tempo percebido),\n# mas nao a digitacao. Nao e' impresso no caminho \"nao encontrado\".\n\n.ifndef DELAY_NS\n.equ DELAY_NS, 1000000     # pausa por atualizacao de tela (1 ms); --defsym DELAY_NS=0 desliga\n.endif\n.ifndef SHOW_SHIFT          # tela atualizada a cada 2^SHOW_SHIFT tentativas (spec 05)\n.if DELAY_NS > 0\n.equ SHOW_SHIFT, 0          # com atraso: mostra toda tentativa (animacao visivel)\n.else\n.equ SHOW_SHIFT, 16         # sem atraso: so de vez em quando, o resto e' CPU pura\n.endif\n.endif\n.equ SHOW_MASK, (1 << SHOW_SHIFT) - 1\n.equ MAX_LEN, 255\n.equ DRAIN_LEN, 64           # buffer para descartar o excedente da linha\n.equ ALPHA_MIN, 32\n.equ ALPHA_MAX, 126         # ASCII imprimivel (95 simbolos); ver docs/02\n.equ ALPHA_SIZE, ALPHA_MAX - ALPHA_MIN + 1\n\n.section .data\nprompt:\n    .ascii \"Digite uma frase ou palavra (ate 255 caracteres): \"\n    .equ prompt_len, . - prompt\n\nmsg_found:\n    .byte 10\n    .ascii \"Encontrado: \"\n    .equ msg_found_len, . - msg_found\n\nmsg_tries:\n    .byte 10\n    .ascii \"Tentativas totais: \"\n    .equ msg_tries_len, . - msg_tries\n\nmsg_expected:\n    .ascii \" (esperado pela formula: \"\n    .equ msg_expected_len, . - msg_expected\n\nmsg_overflow:\n    .ascii \"nao cabe em 64 bits\"\n    .equ msg_overflow_len, . - msg_overflow\n\nmsg_time:\n    .ascii \"Tempo para encontrar: \"\n    .equ msg_time_len, . - msg_time\n\nmsg_ms:\n    .ascii \" ms\\n\"\n    .equ msg_ms_len, . - msg_ms\n\nparen_close:\n    .byte ')'\n\nmsg_len:\n    .byte 10\n    .ascii \"Testando tamanho \"\n    .equ msg_len_len, . - msg_len\n\nmsg_invalid:\n    .ascii \"Erro: caractere fora do alfabeto na posicao \"\n    .equ msg_invalid_len, . - msg_invalid\n\nmsg_trunc:\n    .ascii \"Aviso: entrada maior que 255 caracteres; usando apenas os 255 primeiros.\\n\"\n    .equ msg_trunc_len, . - msg_trunc\n\nmsg_notfound:\n    .ascii \"\\nErro: todas as combinacoes ate o tamanho da entrada foram testadas sem sucesso.\\n\"\n    .equ msg_notfound_len, . - msg_notfound\n\nnl:\n    .byte 10\n\n# clrline e cand ficam colados: um unico write(clrline, clrline_len + clen)\n# limpa a linha e mostra o candidato (spec 05)\nclrline:\n    .byte 0x1b, '[', '2', 'K', 13   # ESC [ 2K <CR>  (limpa a linha e volta ao inicio)\n    .equ clrline_len, . - clrline\ncand:\n    .skip MAX_LEN + 1\n\nts:\n    .quad 0, DELAY_NS\n\n.section .bss\ninput:\n    .skip MAX_LEN + 1\nnumbuf:\n    .skip 24\nexpected:\n    .skip 8                          # T pela formula; 0 = estourou 64 bits\ndrainbuf:\n    .skip DRAIN_LEN\n    .balign 8\nt_start:\n    .skip 16                         # struct timespec (tv_sec, tv_nsec), spec 11\nt_end:\n    .skip 16\nt_fail:\n    .skip 1                          # 1 = algum clock_gettime falhou\n\n.section .text\n.global _start\n\n_start:\n    cld\n\n    # imprime o prompt\n    mov eax, 1\n    mov edi, 1\n    lea rsi, [rip + prompt]\n    mov edx, prompt_len\n    syscall\n\n    # le a entrada (spec 03): le em loop ate '\\n' ou EOF, tolerando leituras\n    # parciais (pipe). Guarda no maximo MAX_LEN bytes; o excedente da linha e\n    # lido e descartado para nao sobrar no stdin (e ser executado pelo shell).\n    xor r13, r13                    # r13 = bytes validos em input\n    xor r8, r8                      # r8  = 1 se a linha foi truncada\n    lea rbx, [rip + input]\nread_loop:\n    cmp r13, MAX_LEN\n    jae drain_rest                  # buffer cheio sem '\\n': descarta o resto\n    xor eax, eax\n    xor edi, edi\n    lea rsi, [rbx + r13]\n    mov edx, MAX_LEN\n    sub rdx, r13\n    push r8\n    syscall\n    pop r8\n    test rax, rax\n    js read_error\n    jz read_done                    # EOF\n    mov rcx, r13\n    add r13, rax\nscan_new:\n    cmp rcx, r13\n    jae read_loop\n    cmp byte ptr [rbx + rcx], 10\n    je got_newline\n    inc rcx\n    jmp scan_new\ngot_newline:\n    mov r13, rcx                    # ignora o '\\n' e o que vier depois dele\n    jmp read_done\n\ndrain_rest:\n    xor eax, eax\n    xor edi, edi\n    lea rsi, [rip + drainbuf]\n    mov edx, DRAIN_LEN\n    push r8\n    syscall\n    pop r8\n    test rax, rax\n    jle drain_done                  # EOF ou erro: nada mais a descartar\n    lea rsi, [rip + drainbuf]\n    xor ecx, ecx\ndrain_scan:\n    cmp rcx, rax\n    jae drain_rest\n    cmp byte ptr [rsi + rcx], 10\n    je drain_done\n    mov r8, 1                       # havia caractere alem do limite\n    inc rcx\n    jmp drain_scan\ndrain_done:\n    test r8, r8\n    jz read_done\n    mov eax, 1                      # avisa no stderr que a frase foi cortada\n    mov edi, 2\n    lea rsi, [rip + msg_trunc]\n    mov edx, msg_trunc_len\n    syscall\n\nread_done:\n    test r13, r13\n    jz empty_input\n\n    # valida: todo byte da entrada precisa estar no alfabeto, senao a busca\n    # nunca terminaria (spec 01)\n    xor r15, r15                    # r15 = indice atual (rbx = input)\nvalidate_loop:\n    cmp r15, r13\n    jae validate_ok\n    mov al, [rbx + r15]\n    cmp al, ALPHA_MIN\n    jb invalid_input\n    cmp al, ALPHA_MAX\n    ja invalid_input\n    inc r15\n    jmp validate_loop\nvalidate_ok:\n    call calc_expected\n\n    mov r14, 1                      # r14 = tamanho do candidato atual (clen)\n    xor r12, r12                    # r12 = total de tentativas\n    lea rbx, [rip + cand]\n    mov byte ptr [rbx], ALPHA_MIN    # candidato inicial: 1 byte = ALPHA_MIN\n\n    call print_len_msg\n\n    # spec 11: cronometro comeca aqui (depois da leitura/validacao/calc_expected)\n    mov eax, 228                     # clock_gettime\n    mov edi, 1                       # CLOCK_MONOTONIC\n    lea rsi, [rip + t_start]\n    syscall\n    test rax, rax\n    jns main_loop\n    mov byte ptr [rip + t_fail], 1\n\nmain_loop:\n    inc r12\n.if SHOW_MASK > 0\n    test r12, SHOW_MASK              # so atualiza a tela a cada 2^SHOW_SHIFT\n    jnz skip_show\n.endif\n    call show_cand\n\n.if DELAY_NS > 0\n    mov eax, 35\n    lea rdi, [rip + ts]\n    xor esi, esi\n    syscall\n.endif\nskip_show:\n\n    cmp r14, r13                     # so pode bater se o tamanho for igual\n    jne no_match\n\n    lea rsi, [rip + cand]\n    lea rdi, [rip + input]\n    mov rcx, r13\n    repe cmpsb\n    je done_found\n\nno_match:\n    mov r15, r14\n    dec r15                          # r15 = ultimo indice do candidato\n    lea rbx, [rip + cand]\n\ninc_loop:\n    cmp r15, -1\n    je grow_length                   # estourou todas as posicoes: aumenta o tamanho\n    mov al, [rbx + r15]\n    cmp al, ALPHA_MAX\n    je wrap_this\n    inc al\n    mov [rbx + r15], al\n    jmp main_loop\nwrap_this:\n    mov byte ptr [rbx + r15], ALPHA_MIN\n    dec r15\n    jmp inc_loop\n\ngrow_length:\n    # spec 08: nunca passa do tamanho da entrada (<= MAX_LEN), evitando\n    # escrever alem de cand e testar tamanhos que nao podem bater\n    cmp r14, r13\n    jae not_found\n    inc r14\n    xor r15, r15\nreset_loop:\n    cmp r15, r14\n    jae len_grown_done\n    mov byte ptr [rbx + r15], ALPHA_MIN\n    inc r15\n    jmp reset_loop\nlen_grown_done:\n    call print_len_msg\n    jmp main_loop\n\ndone_found:\n    # spec 11: para o cronometro antes de qualquer write do relatorio\n    mov eax, 228\n    mov edi, 1\n    lea rsi, [rip + t_end]\n    syscall\n    test rax, rax\n    jns df_report\n    mov byte ptr [rip + t_fail], 1\ndf_report:\n    call show_cand                   # garante que o candidato final aparece\n    mov eax, 1\n    mov edi, 1\n    lea rsi, [rip + msg_found]\n    mov edx, msg_found_len\n    syscall\n\n    mov eax, 1\n    mov edi, 1\n    lea rsi, [rip + input]\n    mov rdx, r13\n    syscall\n\n    mov eax, 1\n    mov edi, 1\n    lea rsi, [rip + msg_tries]\n    mov edx, msg_tries_len\n    syscall\n\n    mov rax, r12\n    call print_number\n\n    mov eax, 1\n    mov edi, 1\n    lea rsi, [rip + msg_expected]\n    mov edx, msg_expected_len\n    syscall\n\n    mov rax, [rip + expected]\n    test rax, rax\n    jz exp_overflow\n    call print_number                # edi = 1 (do write acima)\n    jmp exp_close\nexp_overflow:\n    mov eax, 1\n    lea rsi, [rip + msg_overflow]\n    mov edx, msg_overflow_len\n    syscall\nexp_close:\n    mov eax, 1\n    mov edi, 1\n    lea rsi, [rip + paren_close]\n    mov edx, 1\n    syscall\n\n    mov eax, 1\n    mov edi, 1\n    lea rsi, [rip + nl]\n    mov edx, 1\n    syscall\n\n    # spec 11: ms = (fim.sec - ini.sec)*1000 + (fim.nsec - ini.nsec)/1e6\n    cmp byte ptr [rip + t_fail], 0\n    jne exit_prog                    # relogio falhou: omite a linha\n    mov eax, 1\n    mov edi, 1\n    lea rsi, [rip + msg_time]\n    mov edx, msg_time_len\n    syscall\n    mov rax, [rip + t_end]\n    sub rax, [rip + t_start]\n    imul rax, rax, 1000              # rax = diferenca de segundos em ms\n    mov rcx, rax\n    mov rax, [rip + t_end + 8]\n    sub rax, [rip + t_start + 8]     # pode ser negativo\n    cqo\n    mov r8, 1000000\n    idiv r8                          # trunca em direcao a zero\n    add rax, rcx                     # total >= 0 (relogio monotonico)\n    mov edi, 1\n    call print_number\n    mov eax, 1\n    mov edi, 1\n    lea rsi, [rip + msg_ms]\n    mov edx, msg_ms_len\n    syscall\n\nexit_prog:\n    mov eax, 60\n    xor edi, edi                     # codigo 0 = encontrado\n    syscall\n\nempty_input:\n    mov eax, 60\n    mov edi, 1                       # codigo 1 = entrada vazia/EOF (spec 09)\n    syscall\n\nnot_found:                           # spec 08: tamanhos esgotados sem achar\n    mov eax, 1\n    mov edi, 2\n    lea rsi, [rip + msg_notfound]\n    mov edx, msg_notfound_len\n    syscall\n    mov eax, 60\n    mov edi, 4                       # codigo 4 = nao encontrado (spec 09)\n    syscall\n\nread_error:\n    mov eax, 60\n    mov edi, 2                       # codigo 2 = erro de leitura (spec 09)\n    syscall\n\ninvalid_input:                       # r15 = indice do byte invalido\n    mov eax, 1\n    mov edi, 2\n    lea rsi, [rip + msg_invalid]\n    mov edx, msg_invalid_len\n    syscall\n\n    lea rax, [r15 + 1]               # posicao comecando em 1\n    mov edi, 2\n    call print_number\n\n    mov eax, 1\n    mov edi, 2\n    lea rsi, [rip + nl]\n    mov edx, 1\n    syscall\n\n    mov eax, 60\n    mov edi, 3                       # codigo 3 = entrada invalida (spec 09)\n    syscall\n\n# ---- sub-rotinas ----\n# Contrato (spec 07): entradas, saidas e registradores destruidos de cada uma.\n# Registradores de estado do laco principal (rbx, r12-r15) nunca sao destruidos.\n\n# show_cand: limpa a linha e mostra cand com um unico write.\n#   entrada: r14 = tamanho do candidato\n#   saida:   nenhuma\n#   destroi: rax, rdi, rsi, rdx, rcx, r11\nshow_cand:\n    mov eax, 1\n    mov edi, 1\n    lea rsi, [rip + clrline]\n    lea rdx, [r14 + clrline_len]\n    syscall\n    ret\n\n# calc_expected: expected = soma_{k=1}^{n-1} A^k + pos + 1 (0 se estourar 64 bits).\n#   entrada: r13 = tamanho da entrada, input = bytes validados\n#   saida:   [expected]\n#   destroi: rax, rcx, rdx, r8, r9, r10 (preserva rbx)\ncalc_expected:\n    push rbx\n    mov ecx, ALPHA_SIZE\n    xor r8, r8                       # r8 = soma das potencias\n    mov r9, 1                        # r9 = A^k\n    mov r10, 1                       # r10 = k\nce_pow:\n    cmp r10, r13\n    jae ce_pos\n    mov rax, r9\n    mul rcx\n    jc ce_over                       # CF=1: parte alta de rdx:rax nao e' zero\n    mov r9, rax\n    add r8, rax\n    jc ce_over\n    inc r10\n    jmp ce_pow\nce_pos:                              # Horner: pos = pos*A + digito\n    lea rbx, [rip + input]\n    xor r9, r9\n    xor r10, r10\nce_digit:\n    cmp r10, r13\n    jae ce_sum\n    mov rax, r9\n    mul rcx\n    jc ce_over\n    movzx edx, byte ptr [rbx + r10]\n    sub edx, ALPHA_MIN\n    add rax, rdx\n    jc ce_over\n    mov r9, rax\n    inc r10\n    jmp ce_digit\nce_sum:\n    add r8, r9\n    jc ce_over\n    add r8, 1\n    jc ce_over\n    jmp ce_store\nce_over:\n    xor r8, r8\nce_store:\n    mov [rip + expected], r8\n    pop rbx\n    ret\n\n# print_len_msg: imprime \"\\nTestando tamanho <r14>\\n\" no stdout.\n#   entrada: r14 = tamanho atual\n#   saida:   nenhuma\n#   destroi: rax, rdi, rsi, rdx, rcx, r11\nprint_len_msg:\n    mov eax, 1\n    mov edi, 1\n    lea rsi, [rip + msg_len]\n    mov edx, msg_len_len\n    syscall\n    mov rax, r14\n    call print_number\n    mov eax, 1\n    mov edi, 1\n    lea rsi, [rip + nl]\n    mov edx, 1\n    syscall\n    ret\n\n# print_number: imprime rax em decimal no descritor rdi, sem quebra de linha.\n#   entrada: rax = numero, rdi = descritor\n#   saida:   nenhuma (rdi continua igual)\n#   destroi: rax, rcx, rdx, rsi, r11\nprint_number:\n    lea rsi, [rip + numbuf]\n    add rsi, 23\n    mov rcx, 10\npn_digit:\n    xor edx, edx\n    div rcx\n    add dl, '0'\n    dec rsi\n    mov [rsi], dl\n    test rax, rax\n    jnz pn_digit\n    lea rdx, [rip + numbuf]\n    add rdx, 23\n    sub rdx, rsi\n    mov eax, 1                       # rdi = descritor, definido por quem chama\n    syscall\n    ret\n"</script>
+<script>
+const SRC = JSON.parse(document.getElementById('asm').textContent).split('\n');
+if (SRC[SRC.length - 1] === '') SRC.pop();
+
+/* ================= blocos do fluxograma ================= */
+/* s/e = linhas do .asm (inclusivas); shape: box | pill | dia */
+const N = [
+  // faixa superior: partes que não executam
+  {id:'H',  x:20,  y:14, w:204, h:50, k:'data', data:1, t:'Cabeçalho',            d:'algoritmo e como montar',          s:1,   e:34},
+  {id:'C',  x:258, y:14, w:204, h:50, k:'data', data:1, t:'Constantes (.equ)',    d:'DELAY_NS, MAX_LEN, alfabeto 32–126', s:36,  e:51},
+  {id:'D',  x:496, y:14, w:204, h:50, k:'data', data:1, t:'Dados (.data/.bss)',   d:'mensagens e buffers',              s:53,  e:133},
+
+  // fluxo principal (coluna central)
+  {id:'F1', x:260, y:96,  w:220, h:52, k:'start',  shape:'pill', t:'_start',        d:'cld · imprime o prompt',                      s:135, e:146},
+  {id:'F2', x:260, y:172, w:220, h:62, k:'input',  t:'read_loop',                  d:'read() em loop, até 255 bytes · EOF → read_done', s:148, e:167},
+  {id:'F3', x:250, y:260, w:240, h:76, k:'input',  shape:'dia', t:'scan_new',      d:"achou '\\n'?",                                s:168, e:179},
+  {id:'F4', x:250, y:362, w:240, h:76, k:'valid',  shape:'dia', t:'read_done',     d:'entrada vazia?',                              s:210, e:212},
+  {id:'F5', x:260, y:464, w:220, h:62, k:'valid',  t:'validate_loop',              d:'cada byte entre 32 e 126?',                   s:214, e:226},
+  {id:'F6', x:260, y:552, w:220, h:70, k:'prep',   t:'validate_ok',                d:'calc_expected · r14=1 · r12=0 · print_len_msg', s:227, e:235},
+  {id:'F7', x:260, y:648, w:220, h:56, k:'prep',   t:'início do cronômetro',       d:'clock_gettime → t_start',                     s:237, e:244},
+  {id:'F8', x:260, y:730, w:220, h:66, k:'search', t:'main_loop',                  d:'r12++ · show_cand · nanosleep',               s:246, e:260},
+  {id:'F9', x:250, y:822, w:240, h:80, k:'search', shape:'dia', t:'comparação',    d:'cand == input?',                              s:262, e:269},
+  {id:'F10',x:260, y:930, w:220, h:66, k:'search', t:'inc_loop / wrap_this',       d:"incrementa o último char; passou de '~' → ' ' e sobe uma posição", s:271, e:288},
+  {id:'F11',x:250, y:1026,w:240, h:76, k:'search', shape:'dia', t:'grow_length',   d:'tamanho = entrada?',                          s:290, e:294},
+  {id:'F12',x:20,  y:1032,w:190, h:64, k:'search', t:'reset_loop',                 d:'r14++ · zera cand · print_len_msg',           s:295, e:305},
+  {id:'NF', x:260, y:1128,w:220, h:52, k:'err',    shape:'pill', t:'not_found',     d:'stderr · exit(4)',                            s:404, e:412},
+
+  // ramo esquerdo: truncamento e entrada inválida
+  {id:'LD1',x:20,  y:157, w:190, h:66, k:'input',  t:'drain_rest',                 d:'descarta o excedente da linha (> 255)',       s:181, e:200},
+  {id:'LD2',x:20,  y:252, w:190, h:56, k:'input',  t:'drain_done',                 d:'avisa o corte no stderr',                     s:201, e:208},
+  {id:'LI', x:20,  y:462, w:190, h:66, k:'err',    shape:'pill', t:'invalid_input', d:'erro + posição no stderr · exit(3)',          s:419, e:438},
+
+  // ramo direito: saídas de erro e caminho de sucesso
+  {id:'RE', x:540, y:163, w:160, h:56, k:'err',    shape:'pill', t:'read_error',    d:'exit(2)',                                     s:414, e:417},
+  {id:'RM', x:540, y:372, w:160, h:56, k:'err',    shape:'pill', t:'empty_input',   d:'exit(1)',                                     s:399, e:402},
+  {id:'S1', x:540, y:833, w:160, h:58, k:'ok',     t:'done_found',                 d:'para o cronômetro (t_end)',                   s:307, e:315},
+  {id:'S2', x:540, y:920, w:160, h:84, k:'ok',     t:'df_report',                  d:'imprime a frase, as tentativas e o valor esperado pela fórmula', s:316, e:366},
+  {id:'S3', x:540, y:1030,w:160, h:70, k:'ok',     t:'tempo gasto',                d:'ms = Δseg·1000 + Δnanos/10⁶',                 s:368, e:392},
+  {id:'S4', x:540, y:1126,w:160, h:52, k:'ok',     shape:'pill', t:'exit_prog',     d:'exit(0)',                                     s:394, e:397},
+
+  // sub-rotinas
+  {id:'U1', x:20,  y:1236,w:157, h:66, k:'sub', t:'show_cand',      d:'limpa a linha e mostra o candidato',  s:444, e:454},
+  {id:'U2', x:194, y:1236,w:157, h:66, k:'sub', t:'calc_expected',  d:'T = Σ Aᵏ + pos + 1 (0 se estourar)',  s:456, e:505},
+  {id:'U3', x:368, y:1236,w:157, h:66, k:'sub', t:'print_len_msg',  d:'imprime “Testando tamanho N”',        s:507, e:524},
+  {id:'U4', x:542, y:1236,w:157, h:66, k:'sub', t:'print_number',   d:'imprime rax em decimal no fd rdi',    s:526, e:547},
+];
+const STAGE_H = 1330;
+const byId = Object.fromEntries(N.map(n => [n.id, n]));
+
+/* ponto de ancoragem: lado l/r/t/b com deslocamento opcional */
+function P(id, side, d = 0) {
+  const n = byId[id];
+  switch (side) {
+    case 'l': return [n.x, n.y + n.h / 2 + d];
+    case 'r': return [n.x + n.w, n.y + n.h / 2 + d];
+    case 't': return [n.x + n.w / 2 + d, n.y];
+    case 'b': return [n.x + n.w / 2 + d, n.y + n.h];
+  }
+}
+const F8mid = byId.F8.y + byId.F8.h / 2;
+const F4mid = byId.F4.y + byId.F4.h / 2;
+const F3mid = byId.F3.y + byId.F3.h / 2;
+const F10mid = byId.F10.y + byId.F10.h / 2;
+const F5mid = byId.F5.y + byId.F5.h / 2;
+const F2in = byId.F2.y + byId.F2.h / 2 + 19;
+
+/* arestas: p = pontos; l = [texto, x, y, anchor, rot]; noArrow = sem seta */
+const E = [
+  {p:[P('F1','b'), P('F2','t')]},
+  {p:[P('F2','b'), P('F3','t')]},
+  {p:[P('F3','b'), P('F4','t')], l:["'\\n' ou EOF", 378, 353, 'start']},
+  {p:[P('F3','r'), [510, F3mid], [510, F2in], P('F2','r',19)], l:['não: lê mais', 516, 262, 'start']},
+  {p:[P('F2','r',-12), P('RE','l')], l:['rax<0', 485, 185, 'start']},
+  {p:[P('F2','l',-13), P('LD1','r')], l:['cheio', 214, 184, 'start']},
+  {p:[P('LD1','b'), P('LD2','t')]},
+  {p:[P('LD2','b'), [P('LD2','b')[0], F4mid], P('F4','l')]},
+  {p:[P('F4','b'), P('F5','t')], l:['não', 378, 451, 'start']},
+  {p:[P('F4','r'), P('RM','l')], l:['sim', 498, 393, 'start']},
+  {p:[P('F5','l'), P('LI','r')], l:['inválido', 214, 488, 'start']},
+  {p:[P('F5','r',-16), [500, F5mid - 16], [500, F5mid + 16], P('F5','r',16)], l:['↻', 505, F5mid + 4, 'start']},
+  {p:[P('F5','b'), P('F6','t')]},
+  {p:[P('F6','b'), P('F7','t')]},
+  {p:[P('F7','b'), P('F8','t')]},
+  {p:[P('F8','b'), P('F9','t')]},
+  {p:[P('F9','r'), P('S1','l')], l:['iguais', 494, 855, 'start']},
+  {p:[P('F9','b'), P('F10','t')], l:['diferentes', 378, 920, 'start']},
+  {p:[P('F10','b'), P('F11','t')]},
+  {p:[P('F10','l'), [235, F10mid], [235, F8mid], P('F8','l')], l:['próxima tentativa', 226, 860, 'middle', -90]},
+  {p:[P('F11','l'), P('F12','r')], l:['não', 218, 1057, 'start']},
+  {p:[P('F12','t'), [P('F12','t')[0], F8mid], [235, F8mid]], noArrow:true},
+  {p:[P('F11','b'), P('NF','t')], l:['sim', 378, 1120, 'start']},
+  {p:[P('S1','b'), P('S2','t')]},
+  {p:[P('S2','b'), P('S3','t')]},
+  {p:[P('S3','b'), P('S4','t')]},
+];
+
+/* ================= desenha o fluxograma ================= */
+const stage = document.getElementById('stage');
+const wrap = document.getElementById('wrap');
+stage.style.height = STAGE_H + 'px';
+
+const svgNS = 'http://www.w3.org/2000/svg';
+const svg = document.createElementNS(svgNS, 'svg');
+svg.id = 'edges';
+svg.setAttribute('width', 720); svg.setAttribute('height', STAGE_H);
+svg.innerHTML = `<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+  <path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker></defs>`;
+for (const ed of E) {
+  const path = document.createElementNS(svgNS, 'path');
+  path.setAttribute('class', 'e');
+  path.setAttribute('d', 'M' + ed.p.map(q => q.join(',')).join(' L'));
+  if (!ed.noArrow) path.setAttribute('marker-end', 'url(#ar)');
+  svg.appendChild(path);
+  if (ed.l) {
+    const [txt, x, y, anchor, rot] = ed.l;
+    const t = document.createElementNS(svgNS, 'text');
+    t.setAttribute('x', x); t.setAttribute('y', y); t.setAttribute('text-anchor', anchor);
+    if (rot) t.setAttribute('transform', `rotate(${rot} ${x} ${y})`);
+    t.textContent = txt;
+    svg.appendChild(t);
+  }
+}
+stage.appendChild(svg);
+
+const title = document.createElement('div');
+title.className = 'secTitle'; title.style.top = '1208px'; title.textContent = 'Sub-rotinas (call / ret)';
+stage.appendChild(title);
+
+const nodeEls = {};
+for (const n of N) {
+  const el = document.createElement('div');
+  el.className = `node k-${n.k}` + (n.shape === 'pill' ? ' pill' : '') + (n.shape === 'dia' ? ' dia' : '') + (n.data ? ' data' : '');
+  el.style.cssText = `left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px`;
+  el.tabIndex = 0; el.setAttribute('role', 'button');
+  el.setAttribute('aria-label', `${n.t}, linhas ${n.s} a ${n.e}`);
+  el.title = `linhas ${n.s}–${n.e}`;
+  let inner = '';
+  if (n.shape === 'dia') {
+    const hw = n.w / 2, hh = n.h / 2;
+    inner += `<svg viewBox="0 0 ${n.w} ${n.h}" preserveAspectRatio="none"><polygon points="0,${hh} ${hw},0 ${n.w},${hh} ${hw},${n.h}"/></svg>`;
+  }
+  inner += `<div class="t"></div><div class="d"></div>`;
+  el.innerHTML = inner;
+  el.querySelector('.t').textContent = n.t;
+  el.querySelector('.d').textContent = n.d;
+  el.addEventListener('click', () => goTo(n.id));
+  el.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); goTo(n.id); } });
+  stage.appendChild(el);
+  nodeEls[n.id] = el;
+}
+
+/* ajusta a escala do fluxograma à largura do painel */
+const flowScroll = document.getElementById('flowScroll');
+function fit() {
+  const s = Math.min(1.25, (flowScroll.clientWidth - 16) / 720);
+  stage.style.transform = `scale(${s})`;
+  wrap.style.width = 720 * s + 'px';
+  wrap.style.height = STAGE_H * s + 'px';
+}
+new ResizeObserver(fit).observe(flowScroll);
+fit();
+
+/* ================= código com realce de sintaxe ================= */
+const codeEl = document.getElementById('code');
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const sp = (c, s) => `<span class="c-${c}">${esc(s)}</span>`;
+const LABELS = new Set(SRC.map(l => (l.match(/^([A-Za-z_]\w*):/) || [])[1]).filter(Boolean));
+const KW = new Set(['byte', 'ptr', 'word', 'dword', 'qword', 'noprefix']);
+const TOK = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)')|(\.[A-Za-z_]\w*)|\b(0x[0-9a-fA-F]+|\d+)\b|\b(r(?:[89]|1[0-5])[dwb]?|[re]?[abcd]x|[re]?(?:si|di|bp|sp)|[abcd][lh]|sil|dil|rip)\b|([A-Za-z_][\w.]*)/g;
+
+function highlight(line) {
+  let ci = -1, q = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) { if (c === '\\') { i++; continue; } if (c === q) q = null; continue; }
+    if (c === '"' || c === "'") { q = c; continue; }
+    if (c === '#') { ci = i; break; }
+  }
+  const code = ci < 0 ? line : line.slice(0, ci);
+  const com = ci < 0 ? '' : line.slice(ci);
+  let out = '', last = 0, first = true, m;
+  TOK.lastIndex = 0;
+  while ((m = TOK.exec(code))) {
+    out += esc(code.slice(last, m.index));
+    last = TOK.lastIndex;
+    if (m[1]) out += sp('s', m[1]);
+    else if (m[2]) { out += sp('d', m[2]); first = false; }
+    else if (m[3]) out += sp('n', m[3]);
+    else if (m[4]) out += sp('r', m[4]);
+    else {
+      const id = m[5];
+      if (first && code[TOK.lastIndex] === ':') out += sp('l', id);
+      else if (first) { out += sp('m', id); first = false; }
+      else if (KW.has(id)) out += sp('kw', id);
+      else if (LABELS.has(id)) out += sp('sym', id);
+      else out += esc(id);
+      continue;
+    }
+    first = false;
+  }
+  out += esc(code.slice(last));
+  if (com) out += sp('com', com);
+  return out || ' ';
+}
+
+const lineEls = [];
+const frag = document.createDocumentFragment();
+SRC.forEach((text, i) => {
+  const d = document.createElement('div');
+  d.className = 'ln'; d.dataset.n = i + 1;
+  d.innerHTML = `<span class="n">${i + 1}</span><span class="src">${highlight(text)}</span>`;
+  d.addEventListener('click', () => syncFromLine(i + 1));
+  frag.appendChild(d); lineEls.push(d);
+});
+codeEl.appendChild(frag);
+
+/* ================= navegação ================= */
+const info = document.getElementById('info');
+let activeId = null;
+
+function setActive(id) {
+  if (activeId) nodeEls[activeId].classList.remove('active');
+  activeId = id;
+  if (id) nodeEls[id].classList.add('active');
+}
+
+function goTo(id) {
+  const n = byId[id];
+  setActive(id);
+  lineEls.forEach((el, i) => el.classList.toggle('active', i + 1 >= n.s && i + 1 <= n.e));
+  info.innerHTML = `<code>${esc(n.t)}</code> · linhas ${n.s}–${n.e}`;
+  codeEl.scrollTo({ top: Math.max(0, lineEls[n.s - 1].offsetTop - 12), behavior: 'smooth' });
+  const first = lineEls[n.s - 1];
+  first.classList.remove('pulse'); void first.offsetWidth; first.classList.add('pulse');
+}
+
+/* clicar numa linha do código destaca o bloco correspondente no fluxograma */
+function syncFromLine(line) {
+  let best = null;
+  for (const n of N) if (line >= n.s && line <= n.e && (!best || n.e - n.s < best.e - best.s)) best = n;
+  if (!best) return;
+  setActive(best.id);
+  lineEls.forEach((el, i) => el.classList.toggle('active', i + 1 >= best.s && i + 1 <= best.e));
+  info.innerHTML = `<code>${esc(best.t)}</code> · linhas ${best.s}–${best.e}`;
+  nodeEls[best.id].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+</script>
+</body>
+</html>
